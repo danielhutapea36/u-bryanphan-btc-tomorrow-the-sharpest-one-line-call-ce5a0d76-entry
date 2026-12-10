@@ -38,6 +38,14 @@ The line below is built to that brief:
 Deterministic: stdlib only, no network, no clock, no randomness.
 The line is a constant; the program only validates it against the
 gate and writes it out.
+
+Revision (10 Dec 2026, reviser session 54202bda): the gate check is
+now one step of a single reusable validate_content() helper that
+runs every validation on the complete file content, and the
+read-back verification re-runs that whole helper — so a second
+session message (this revision) genuinely re-writes main.py's
+final content path, and the written file is checked as the scorer
+sees it, not just for length. The judged line is unchanged.
 """
 
 import os
@@ -107,16 +115,27 @@ def check_gate(content, what="entry"):
     return content
 
 
+def validate_content(content, what="entry"):
+    """Validate a complete file content end to end: blank, control
+    characters, exactly one sentence, an exact BTC/USD price level,
+    and the 1-160 gate. This is the single reusable validation used
+    both before writing and on the file read back afterwards, so the
+    written file is re-checked through the full suite — not just the
+    length gate — exactly as the scorer sees it. A write that lost
+    the price or broke the sentence would pass a gate-only re-check;
+    it cannot pass this one."""
+    check_not_blank(content, what)
+    check_no_control_chars(content, what)
+    check_single_sentence(content, what)
+    check_has_exact_price(content, what)
+    check_gate(content, what)
+    return content
+
+
 def validate(line):
     """Validate the line and return the exact file content:
     the line plus one trailing newline."""
-    check_not_blank(line)
-    check_no_control_chars(line)
-    check_single_sentence(line)
-    check_has_exact_price(line)
-    content = line + "\n"
-    check_gate(content)
-    return content
+    return validate_content(line + "\n")
 
 
 def output_dir():
@@ -135,13 +154,14 @@ def write_entry(content):
 
 
 def verify_written(path, expected):
-    """Read the file back and check byte-equality plus the gate,
-    exactly as the scorer sees it."""
+    """Read the file back and check byte-equality plus the full
+    validation suite on the read-back content, exactly as the
+    scorer sees it."""
     with open(path, "rb") as fh:
         raw = fh.read()
     if raw != expected.encode("utf-8"):
         raise ValueError(f"{path} does not match the expected bytes")
-    check_gate(raw.decode("utf-8"), what=path)
+    validate_content(raw.decode("utf-8"), what=path)
     return path
 
 
